@@ -3,23 +3,183 @@
 Generates Tive-format webhook payloads, sends them to the PAXAFE Integration API, and
 shows how each one was processed.
 
-> **Status: not started.** Planned for Phase 6 (see the workspace `PLAN.md`). This repo
-> exists so both repositories are in place from the start.
+- **Sample mode:** the 13 supplied payloads, sent as their exact original text.
+- **Generate mode:** a simulated device travelling a route, with per-reading fault
+  injection (14 fault kinds, seeded so a batch can be reproduced).
+- **Account profiles:** account 478, account 999, and an invalid key. Keys never reach
+  the browser.
+- **Results:** webhook response per message, then the ingestion status polled until it
+  settles: outcomes, errors, warnings, the stored PAXAFE records and conflicts.
 
-## Planned scope
+Next.js 16 (App Router) and TypeScript. One small server, no database.
 
-- **Sample mode:** send any of the 13 supplied sample payloads (copied in with checksums).
-- **Generate mode:** simulate a device route with configurable readings and fault injection
-  (out-of-range values, numeric strings, epoch in seconds, missing fields, duplicates, conflicts).
-- **Results:** poll the API's ingestion status endpoint and show the status, warnings,
-  errors, stored records and conflicts.
+## Quick start (against the bundled mock API)
 
-## Credentials (design constraint)
+Needs Node 22 or later and npm 10.9 or later.
 
-API keys are **never** embedded in frontend code, committed, or shipped in a build artifact.
-The proposed approach: a small server-side component holds keys in environment variables,
-and the browser selects an account *profile*. To be confirmed in Phase 6.
+```bash
+npm install
+cp .env.example .env.local
+npm run mock-api        # terminal 1: mock Integration API on http://localhost:8000
+npm run dev             # terminal 2: sender on http://localhost:3000
+```
+
+Open http://localhost:3000 and enter the passcode from `.env.local`
+(`change-me-local-passcode`).
+
+The mock API (`mock-api/`) implements the HTTP contract only. It does no
+transformation and none of the API's rules: an event is `rejected` if it has no
+`DeviceId` or its `AccountId` differs from the key's account, and `processed` otherwise,
+with a `mock_api` warning. Use it to exercise the sender, never to judge integration
+accuracy.
+
+## Against the real Integration API
+
+In `paxafe-tive-integration`, create a key per account (each is printed once):
+
+```bash
+make key ACCOUNT=478 NAME=mock-sender
+```
+
+```bash
+make key ACCOUNT=999 NAME=mock-sender
+```
+
+Then set `PAXAFE_API_URL` (for example `http://localhost:8000`) and the two
+`PAXAFE_KEY_ACCOUNT_*` values in `.env.local`, and run `npm run dev`.
+
+## Configuration
+
+All server-side; nothing here is sent to the browser. See `.env.example`.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `PAXAFE_API_URL` | yes | Integration API base URL, http(s), no trailing slash needed |
+| `PAXAFE_KEY_ACCOUNT_478` | for that profile | API key for account 478 |
+| `PAXAFE_KEY_ACCOUNT_999` | for that profile | API key for account 999 |
+| `DEMO_PASSCODE` | yes | Shared passcode that unlocks the UI |
+| `SESSION_SECRET` | yes | Signs the session cookie; at least 32 characters |
+| `RATE_LIMIT_SENDS_PER_MINUTE` | no (60) | Per client IP |
+| `RATE_LIMIT_STATUS_PER_MINUTE` | no (600) | Per client IP; polling uses this |
+| `RATE_LIMIT_LOGINS_PER_MINUTE` | no (10) | Per client IP; limits passcode guessing |
+
+If a required variable is missing the page lists which ones (names only), and every route
+answers `503`. A profile whose key is unset shows as "not configured".
+
+## How credentials are handled
+
+The sender is meant to be public, so API keys can't live in the browser (workspace
+ADR-022):
+
+1. Keys are environment variables read only by modules under `src/lib/server/`, each
+   marked `server-only` (importing one from a client component fails the build).
+2. The browser picks a **profile id**. `POST /api/send` and `GET /api/ingestions/{id}`
+   look up the key on the server and call the API. Responses carry the API's status and
+   body, never the key.
+3. The UI is behind a demo passcode. A correct passcode sets an HttpOnly, SameSite=Strict
+   cookie signed with HMAC-SHA256 (`Secure` behind HTTPS), valid 12 hours.
+4. Sends, status reads and passcode attempts are rate-limited per client IP.
+5. Upstream calls don't follow redirects, and the status URL is built from a validated
+   UUID, never taken from a response, so a key can't be sent elsewhere.
+6. The "invalid key" profile sends a fixed, well-formed key that matches no account, to
+   show the API's `401`.
+
+Limits, stated plainly: the rate limiter is in memory, so it is per instance and resets on
+restart; behind a host other than Render or Vercel the client IP comes from a
+client-controlled header. Both are acceptable for a single-instance demo.
+
+`npm run check:bundle` proves the keys stay on the server: it builds with sentinel
+values for every secret, scans everything under `.next/static`, then starts the app,
+signs in and scans the rendered HTML. (Verified to fail when a key is deliberately passed
+to a client component.)
+
+## Sample mode
+
+`fixtures/supplied/` holds byte-identical copies of the supplied
+`sample-tive-payloads.json` and `tive-incoming-schema.json`, with `SHA256SUMS` (checked by
+a test). Each payload is sliced out of the file as text rather than re-serialized, because
+`JSON.stringify` would rewrite numbers such as `-0.250` and the API keeps exact decimal
+text. Samples are sent one at a time in order, because order matters for the duplicate and
+conflict samples.
+
+## Generate mode
+
+`src/lib/generate/` is pure and deterministic: same config and seed, same bodies. It runs
+in the browser (nothing secret is involved) and in tests. A batch is a device on one of
+three routes taken from the samples' places, one reading per interval; a clean reading is
+shaped like sample #1 and validates against the supplied Tive schema (tested).
+
+| Fault | What changes | Modelled on |
+|---|---|---|
+| Numeric strings | `Temperature.Celsius`, `Cellular.Dbm` as strings | #8 |
+| Epoch in seconds | `EntryTimeEpoch` in seconds | #6 |
+| UTC mismatch | `EntryTimeUtc` 5 h behind the epoch | #12 |
+| Probe fault code | `ProbeTemperature.Celsius` 327.67 or -32768 | #4, #7 |
+| Latitude / longitude out of range | 95 / -200 | #2, #9 |
+| Missing Location / Temperature / DeviceId | section or field removed | #5, #13 |
+| Account mismatch | `AccountId` = 1 | — |
+| Duplicate | the same bytes sent again | — |
+| Conflict | same device and timestamp, temperature +1.5 °C | #1/#2 |
+| Invalid JSON | body truncated (API: 400) | — |
+| Oversized body | padding past 64 KiB (API: 413) | — |
+
+"Send in shuffled order" sends the batch out of time order, which exercises the API's
+earliest-received reconciliation.
+
+## Results and polling
+
+Messages are sent sequentially; each accepted one is polled through the sender's proxy
+with backoff (0.5 s, growing to 5 s, 60 s deadline) until it reaches `processed`,
+`partial`, `duplicate`, `conflict`, `rejected` or `failed`, or the API answers 4xx.
+A sender-side `401` stops polling and prompts the user to sign in again.
+A sender-side `429` shows a rate-limit message and honors `Retry-After` if another
+poll fits within the deadline. Transient network errors and upstream 5xx responses
+use the same backoff.
+Reconciliation can still change a settled status when a matching message arrives later,
+so rows have a Refresh button. The status body is parsed defensively; see
+[docs/api-contract.md](docs/api-contract.md) for what the sender relies on.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Sender in development mode |
+| `npm run mock-api` | Mock Integration API (`MOCK_API_PORT`, default 8000; `MOCK_API_KEYS`, `MOCK_API_DELAY_MS`, `MOCK_API_DB_DOWN=1`) |
+| `npm run check` | Lint + typecheck + tests: run before calling anything done |
+| `npm test` | Tests only (vitest) |
+| `npm run check:bundle` | Production build + proof that no secret reaches the browser |
+| `npm run build` / `npm start` | Production build and server |
+
+## Tests
+
+`tests/` (vitest, no services needed; the mock API is started in-process on a free port):
+
+- fixtures match `SHA256SUMS`; all 13 samples extracted as exact text
+- generator: determinism, schema validity, timing, route endpoints, every fault kind, config validation
+- polling: settle, backoff, final 4xx, transient errors, deadline, abort
+- server: config, profiles, session signing/expiry/tampering, rate limiting, API client
+  against the mock API for 202/400/401/404/413/503, timeouts, unreachable API, redirects
+- routes: the sender's own endpoints end to end, including "no key or passcode appears in
+  any response"
+- boundaries: server modules are `server-only`, client components import none of them,
+  only the config module reads env vars, nothing references the integration repo
+
+## Layout
+
+```
+src/lib/contract.ts         API contract types and defensive parsing
+src/lib/samples.ts          exact-text sample extraction
+src/lib/generate/           route simulation and fault injection (pure)
+src/lib/poll.ts             polling with backoff (transport-agnostic)
+src/lib/server/             config, profiles, session, rate limit, API client (server-only)
+src/app/api/                sender routes: session, send, ingestions/[id], health
+src/app/components/         client UI
+mock-api/                   stand-in Integration API (contract only)
+scripts/check-bundle.mjs    secrets-in-browser check
+fixtures/supplied/          supplied files + SHA256SUMS
+```
 
 ## Independence
 
-This repo talks to the Integration API only over HTTP and shares no code with it.
+This repo talks to the Integration API only over HTTP and shares no code with it. Expected
+outcomes for each sample live in the API repo's tests, not here.
