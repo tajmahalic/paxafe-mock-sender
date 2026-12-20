@@ -22,6 +22,8 @@ export interface StatusSnapshot {
   status: string | null;
   /** Stop polling: the API answered in a way that won't change (e.g. 404, 401). */
   final?: boolean;
+  /** Minimum wait requested by the server before the next poll. */
+  retryAfterMs?: number;
 }
 
 export type PollOutcome<T extends StatusSnapshot> =
@@ -33,16 +35,18 @@ export type PollOutcome<T extends StatusSnapshot> =
 export function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+    const finish = () => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
       resolve();
-    }, { once: true });
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
   });
 }
 
 export async function pollUntilSettled<T extends StatusSnapshot>(
-  fetchStatus: () => Promise<T>,
+  fetchStatus: (signal: AbortSignal) => Promise<T>,
   onUpdate: (snapshot: T) => void,
   options: PollOptions = {},
 ): Promise<PollOutcome<T>> {
@@ -60,19 +64,31 @@ export async function pollUntilSettled<T extends StatusSnapshot>(
   let last: T | null = null;
   let polls = 0;
 
-  while (true) {
-    await sleep(delay, signal);
-    if (signal?.aborted) return { kind: "aborted", last, polls };
+  let wait = delay;
+  while (!signal?.aborted && now() + wait < deadline) {
+    await sleep(wait, signal);
+    if (signal?.aborted || now() >= deadline) break;
+
+    const timeout = AbortSignal.timeout(Math.max(0, deadline - now()));
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    polls += 1;
+    let retryAfterMs = 0;
+    let snapshot: T | undefined;
     try {
-      last = await fetchStatus();
-      polls += 1;
+      snapshot = await fetchStatus(requestSignal);
+    } catch {
+      // Transient failure: keep polling until the deadline.
+    }
+    if (requestSignal.aborted || now() >= deadline) break;
+    if (snapshot) {
+      last = snapshot;
       onUpdate(last);
       if (last.final) return { kind: "final", last, polls };
       if (isSettled(last.status)) return { kind: "settled", last, polls };
-    } catch {
-      polls += 1; // transient failure: keep polling until the deadline
+      retryAfterMs = last.retryAfterMs ?? 0;
     }
-    if (now() + delay >= deadline) return { kind: "timeout", last, polls };
     delay = Math.min(maxDelayMs, Math.round(delay * backoff));
+    wait = Math.max(delay, retryAfterMs);
   }
+  return { kind: signal?.aborted ? "aborted" : "timeout", last, polls };
 }

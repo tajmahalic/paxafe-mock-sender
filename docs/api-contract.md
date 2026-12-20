@@ -1,9 +1,8 @@
 # Integration API contract, as the sender uses it
 
-The sender talks to the Integration API only over HTTP. This file records exactly what it
-relies on, so the two repos can be checked against each other. Fields marked
-**proposed** were not yet implemented by the API when the sender was built; they were
-written down here first so the API could adopt them.
+The sender talks to the Integration API over HTTP. This contract matches
+[Phase 3 PR #3](https://github.com/tajmahalic/paxafe-tive-integration/pull/3).
+Phase 4 fills in the processing results.
 
 ## Authentication
 
@@ -18,51 +17,64 @@ Body: the Tive payload, sent verbatim (the sender never re-serializes sample pay
 | Response | Meaning | Sender shows |
 |---|---|---|
 | `202 {"ingest_event_id": "<uuid>", "status": "queued" \| "received", "status_url": "/api/ingestions/<uuid>"}` | Stored. `received` means the queue was down and the sweeper will enqueue it. | event id, then polls |
-| `400` | Body is not JSON, or not a JSON object | "not stored" |
+| `400` | Body is invalid JSON, is not a JSON object, or cannot be stored in Postgres | "not stored" |
 | `401` | Missing, unknown or revoked key | "not stored" |
 | `413` | Body over 64 KiB | "not stored" |
 | `503` | Database unavailable; retry | "not stored" |
 
-Only `ingest_event_id` is required in the 202 body. `status_url` (**proposed**: a path
-relative to the API base URL) is not followed: the sender always builds the status URL
-from the id, so a key is never sent to a URL taken from a response.
+A `202` confirms storage and reports whether the event reached SQS. The sender
+builds the status URL from `ingest_event_id` and reads the live state there.
+
+For `400`, `401`, `404`, `413`, and `503`, the API returns
+`{"error":{"code":"…","message":"…"},"request_id":"…"}`. The sender shows the
+envelope in the raw response view. Unstorable payloads return `400` with
+`unstorable_text`, `number_out_of_range`, or `too_deep`.
 
 ## `GET /api/ingestions/{id}`
 
-`404` for an unknown id **and** for another account's id. `200` body (**proposed** shape):
+`404` covers malformed IDs, unknown IDs, and IDs owned by another account.
+A pending event (`received`, `queued`, or `processing`) returns `200` with
+this shape:
 
 ```json
 {
-  "ingest_event_id": "uuid",
-  "status": "received | queued | processing | processed | partial | duplicate | conflict | rejected | failed",
+  "ingest_event_id": "33333333-3333-4333-8333-333333333333",
+  "status": "queued",
   "received_at": "2026-12-20T18:00:00Z",
   "status_changed_at": "2026-12-20T18:00:01Z",
-  "attempts": 1,
-  "outcomes": { "sensor": "stored | duplicate | conflict | invalid", "location": "…" },
-  "errors": { "identity": [Issue], "sensor": [Issue], "location": [Issue] },
-  "warnings": [Issue],
-  "sensor": { "...": "the PAXAFE sensor record (px-sensor-schema), or null" },
-  "location": { "...": "the PAXAFE location record (px-location-schema), or null" },
-  "metadata": { "probe_temperature": "9.94", "shipment_id": "…", "public_shipment_id": "…" },
-  "conflicts": [
-    { "part": "sensor", "kept_ingest_event_id": "uuid", "losing_ingest_event_id": "uuid",
-      "differences": { "temperature": ["10.08", "10.00"] }, "detected_at": "…" }
-  ]
+  "attempts": 0,
+  "outcomes": null,
+  "errors": { "identity": [], "sensor": [], "location": [], "processing": [] },
+  "warnings": [],
+  "sensor": null,
+  "location": null,
+  "metadata": { "probe_temperature": null, "shipment_id": null, "public_shipment_id": null },
+  "conflicts": []
 }
 ```
 
-`Issue` is `{"code", "field", "message", "raw"}`. `outcomes` is `null` when the event was
-rejected before its parts were evaluated (identity error, account mismatch).
+All four error groups are always present. Identity, sensor, and location issues
+carry `code`, `field`, `message`, and `raw`. Worker failures in `errors.processing`
+carry `code` and `message`.
 
-**How the sender parses it:** only a string `status` is required. Every other field is
-optional and read defensively; errors may be grouped by part or a flat list; unknown
-fields are ignored but still visible in the raw response view. A difference between this
-shape and the API therefore degrades the results view instead of breaking it.
+Phase 4 populates per-part outcomes (`stored`, `duplicate`, `conflict`, or
+`invalid`), warnings, PAXAFE records, metadata, and conflict entries as
+applicable. `outcomes` stays null when neither part has been evaluated.
+`metadata.probe_temperature` is an exact decimal string when present.
+Conflict entries include `part`, `kept_ingest_event_id`, `losing_ingest_event_id`,
+`differences`, and `detected_at`.
 
-Polling stops at `processed`, `partial`, `duplicate`, `conflict`, `rejected` or `failed`,
-or on a 4xx. Two of those can still change later (reconciliation when an earlier-received
-message with the same natural key arrives; an operator redriving a `failed` event), so
-the UI has a Refresh button.
+The sender requires a string `status` and reads the remaining fields defensively.
+Polling stops at `processed`, `partial`, `duplicate`, `conflict`, `rejected`, or
+`failed`, or when the API returns a 4xx. The Refresh button reads status again
+after reconciliation or an operator retry.
+
+A sender-side `401` stops polling and shows the session-expired message. A
+sender-side `429` displays a rate-limit message and waits at least as long as
+`Retry-After` specifies. If that wait reaches the 60-second polling deadline,
+polling ends without another request. Transient network
+errors and upstream 5xx responses use backoff. The sender rate limit is in memory
+and applies per instance.
 
 ## `GET /health`
 

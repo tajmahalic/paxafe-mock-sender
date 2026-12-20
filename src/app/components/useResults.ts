@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { pollUntilSettled } from "@/lib/poll";
+import { fetchStatus, senderRefusal } from "@/lib/statusPoll";
 import type { ProfileId } from "@/lib/profiles";
 import type { SendResult, StatusResult } from "@/lib/proxyTypes";
 
@@ -28,23 +29,6 @@ export interface ResultRow {
   polls: number;
 }
 
-/** What the sender's own route said, when it refused before reaching the API. */
-async function senderRefusal(response: Response): Promise<string> {
-  const body = (await response.json().catch(() => null)) as { error?: string; detail?: string } | null;
-  if (response.status === 401) return "Session expired: reload and enter the passcode.";
-  if (response.status === 429) return "Rate limited by the sender: wait a minute.";
-  return [body?.error, body?.detail].filter(Boolean).join(": ") || `Sender error ${response.status}`;
-}
-
-async function fetchStatus(id: string, profile: ProfileId, signal: AbortSignal): Promise<StatusResult> {
-  const response = await fetch(`/api/ingestions/${id}?profile=${profile}`, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error(await senderRefusal(response));
-  return (await response.json()) as StatusResult;
-}
-
-/** 4xx from the API won't change by asking again (404 = unknown or another account's id). */
-const isFinalHttp = (status: number | null) => status !== null && status >= 400 && status < 500;
-
 export function useResults() {
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [busy, setBusy] = useState(false);
@@ -69,16 +53,17 @@ export function useResults() {
     async (rowId: number, eventId: string, profile: ProfileId) => {
       const signal = abort.current.signal;
       const outcome = await pollUntilSettled(
-        async () => {
-          const status = await fetchStatus(eventId, profile, signal);
-          return { status: status.ingestion?.status ?? null, final: isFinalHttp(status.httpStatus), result: status };
-        },
-        (snapshot) => update(rowId, (row) => ({ status: snapshot.result, polls: row.polls + 1 })),
+        (requestSignal) => fetchStatus(eventId, profile, requestSignal),
+        (snapshot) => update(rowId, (row) => ({
+          status: snapshot.result ?? row.status,
+          polls: row.polls + 1,
+          senderError: snapshot.senderError,
+        })),
         { signal },
       );
       const phase: Phase =
         outcome.kind === "settled" ? "settled" : outcome.kind === "timeout" ? "timeout" : "stopped";
-      update(rowId, { phase });
+      update(rowId, { phase, polls: outcome.polls });
     },
     [update],
   );
@@ -130,8 +115,8 @@ export function useResults() {
       const eventId = row.send?.ingestEventId;
       if (!eventId) return;
       try {
-        const status = await fetchStatus(eventId, row.profile, abort.current.signal);
-        update(row.id, (r) => ({ status, polls: r.polls + 1, senderError: undefined }));
+        const snapshot = await fetchStatus(eventId, row.profile, abort.current.signal);
+        update(row.id, (r) => ({ status: snapshot.result ?? r.status, polls: r.polls + 1, senderError: snapshot.senderError }));
       } catch (error) {
         update(row.id, { senderError: (error as Error).message });
       }

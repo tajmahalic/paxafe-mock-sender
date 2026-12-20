@@ -131,6 +131,10 @@ earliest-received reconciliation.
 Messages are sent sequentially; each accepted one is polled through the sender's proxy
 with backoff (0.5 s, growing to 5 s, 60 s deadline) until it reaches `processed`,
 `partial`, `duplicate`, `conflict`, `rejected` or `failed`, or the API answers 4xx.
+A sender-side `401` stops polling and prompts the user to sign in again.
+A sender-side `429` shows a rate-limit message and honors `Retry-After` if another
+poll fits within the deadline. Transient network errors and upstream 5xx responses
+use the same backoff.
 Reconciliation can still change a settled status when a matching message arrives later,
 so rows have a Refresh button. The status body is parsed defensively; see
 [docs/api-contract.md](docs/api-contract.md) for what the sender relies on.

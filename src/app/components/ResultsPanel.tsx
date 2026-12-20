@@ -29,7 +29,7 @@ function httpLabel(status: number | null | undefined, transportError?: string): 
 }
 
 function statusText(row: ResultRow): string {
-  if (row.senderError) return "sender error";
+  if (row.senderError) return row.senderError;
   const status = row.status?.ingestion?.status;
   if (status) return row.phase === "timeout" ? `${status} (stopped polling)` : status;
   if (row.status && row.status.httpStatus !== 200) return httpLabel(row.status.httpStatus, row.status.transportError);
@@ -71,7 +71,6 @@ function Detail({ row }: { row: ResultRow }) {
   const ingestion = row.status?.ingestion;
   return (
     <div className="detail">
-      {row.senderError && <p className="error">{row.senderError}</p>}
       {row.send && (
         <p>
           Webhook: <strong>{httpLabel(row.send.httpStatus, row.send.transportError)}</strong> in {row.send.durationMs} ms
