@@ -2,6 +2,11 @@
 .env.*
 !.env.example
 node_modules/
+.next/
+out/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
 __pycache__/
 .venv/
 .DS_Store
