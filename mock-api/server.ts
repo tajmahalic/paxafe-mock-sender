@@ -1,6 +1,6 @@
 /**
- * A stand-in for the Integration API, implementing only its HTTP contract (workspace
- * ARCHITECTURE §4 and docs/api-contract.md) so the sender can be built and tested before
+ * A stand-in for the Integration API, implementing only its HTTP contract
+ * (docs/api-contract.md) so the sender can be built and tested before
  * the real API exists.
  *
  * Deliberately NOT the API's business rules: there is no transformation, no duplicate or

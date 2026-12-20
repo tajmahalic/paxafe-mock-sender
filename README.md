@@ -13,6 +13,24 @@ shows how each one was processed.
 
 Next.js 16 (App Router) and TypeScript. One small server, no database.
 
+## Live demo
+
+- **Sender:** https://paxafe-mock-sender.vercel.app. The demo passcode is supplied with
+  the submission.
+- **Integration API it sends to:** https://paxafe-tive-api.onrender.com
+  (repo: [paxafe-tive-integration](https://github.com/tajmahalic/paxafe-tive-integration)).
+
+Try **Sample mode** as **Account 478**, then sample #10 as **Account 999**, then the
+**Invalid key** profile. The hosted database already holds earlier runs, so re-sent
+samples settle as `duplicate` or `conflict`. To see `processed`, use **Generate mode**.
+Its default start time follows the clock, so a fresh page load gives new readings.
+
+| Doc | What it covers |
+|---|---|
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Decisions and assumptions behind the sender |
+| [docs/api-contract.md](docs/api-contract.md) | The API contract the sender relies on |
+| [docs/deployment.md](docs/deployment.md) | How it is deployed and what was verified on the hosted stack |
+
 ## Quick start (against the bundled mock API)
 
 Needs Node 22 or later and npm 10.9 or later.
@@ -68,8 +86,7 @@ answers `503`. A profile whose key is unset shows as "not configured".
 
 ## How credentials are handled
 
-The sender is meant to be public, so API keys can't live in the browser (workspace
-ADR-022):
+The sender is meant to be public, so API keys can't live in the browser ([ADR-022](docs/DECISIONS.md#adr-022-credential-strategy)):
 
 1. Keys are environment variables read only by modules under `src/lib/server/`, each
    marked `server-only` (importing one from a client component fails the build).
