@@ -66,6 +66,9 @@ export interface WorkloadReport {
     /** Last received_at → last status_changed_at: how long the queue took to empty after the last send. */
     drainMs: number | null;
     eventsPerSecond: number | null;
+    /** First status_changed_at → last: how fast the workers drained, independent of send rate. */
+    workerSpanMs: number | null;
+    workerEventsPerSecond: number | null;
   };
   errorRate: number;
 }
@@ -134,6 +137,8 @@ export function summarize(events: number, concurrency: number, sendWallMs: numbe
   const firstReceived = Math.min(...times.map((t) => t.received));
   const lastReceived = Math.max(...times.map((t) => t.received));
   const lastChanged = Math.max(...times.map((t) => t.changed));
+  const firstChanged = Math.min(...times.map((t) => t.changed));
+  const workerSpanMs = times.length ? lastChanged - firstChanged : null;
   const makespanMs = times.length ? lastChanged - firstReceived : null;
 
   const failedOrMissing = events - settled.filter((s) => s.status !== "failed").length;
@@ -156,6 +161,8 @@ export function summarize(events: number, concurrency: number, sendWallMs: numbe
       makespanMs,
       drainMs: times.length ? lastChanged - lastReceived : null,
       eventsPerSecond: makespanMs ? round(times.length / (makespanMs / 1000)) : null,
+      workerSpanMs,
+      workerEventsPerSecond: workerSpanMs ? round((times.length - 1) / (workerSpanMs / 1000)) : null,
     },
     errorRate: round(failedOrMissing / events, 4),
   };

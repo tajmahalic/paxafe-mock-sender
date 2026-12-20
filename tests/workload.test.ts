@@ -73,6 +73,8 @@ describe("summarize", () => {
     expect(report.processing.byStatus).toEqual({ processed: 2, failed: 1 });
     expect(report.processing.makespanMs).toBe(10_000);
     expect(report.processing.drainMs).toBe(8_000);
+    expect(report.processing.workerSpanMs).toBe(9_000); // first change t1 → last t10
+    expect(report.processing.workerEventsPerSecond).toBe(0.22); // 2 intervals in 9 s
     expect(report.processing.durationMs?.max).toBe(8_000);
     expect(report.errorRate).toBe(0.5); // one 503, one failed
   });
