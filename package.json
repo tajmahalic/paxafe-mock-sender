@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "check": "npm run lint && npm run typecheck && npm run test"
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "workload": "tsx scripts/workload.mts"
   },
   "dependencies": {
     "next": "^16.5.3",
