@@ -69,7 +69,15 @@ export interface WorkloadReport {
     /** First status_changed_at → last: how fast the workers drained, independent of send rate. */
     workerSpanMs: number | null;
     workerEventsPerSecond: number | null;
+    /** Status reads that did not return 200, by HTTP status ("network" for no response).
+     *  Counted per read, so one event polled many times can add many. A steady stream of
+     *  401/429/5xx here explains events that stay unsettled until the timeout. */
+    pollErrors: Record<string, number>;
   };
+  /** Share of sent events that did not settle, or settled as `failed`. `rejected`,
+   *  `partial`, `duplicate` and `conflict` are answers from the API, not errors: with
+   *  fresh generated events (no faults) only `processed` is expected, so check `byStatus`
+   *  too. */
   errorRate: number;
 }
 
@@ -118,7 +126,14 @@ export function percentiles(values: number[]): { p50: number; p95: number; p99: 
   return { p50: round(at(0.5), 0), p95: round(at(0.95), 0), p99: round(at(0.99), 0), max: round(sorted[sorted.length - 1] ?? 0, 0) };
 }
 
-export function summarize(events: number, concurrency: number, sendWallMs: number, sends: SendResult[], settles: SettleResult[]): WorkloadReport {
+export function summarize(
+  events: number,
+  concurrency: number,
+  sendWallMs: number,
+  sends: SendResult[],
+  settles: SettleResult[],
+  pollErrors: Record<string, number> = {},
+): WorkloadReport {
   const httpErrors: Record<string, number> = {};
   let networkErrors = 0;
   for (const s of sends) {
@@ -163,6 +178,7 @@ export function summarize(events: number, concurrency: number, sendWallMs: numbe
       eventsPerSecond: makespanMs ? round(times.length / (makespanMs / 1000)) : null,
       workerSpanMs,
       workerEventsPerSecond: workerSpanMs ? round((times.length - 1) / (workerSpanMs / 1000)) : null,
+      pollErrors,
     },
     errorRate: round(failedOrMissing / events, 4),
   };
@@ -196,23 +212,29 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRep
   const pending = new Map<string, SettleResult>();
   for (const s of sends) if (s.ingestEventId) pending.set(s.ingestEventId, { ingestEventId: s.ingestEventId, status: null, receivedAt: null, statusChangedAt: null, attempts: null });
   const deadline = Date.now() + (options.settleTimeoutMs ?? 15 * 60_000);
+  const pollErrors: Record<string, number> = {};
+  const countPollError = (key: string) => (pollErrors[key] = (pollErrors[key] ?? 0) + 1);
   let open = [...pending.keys()];
   while (open.length && Date.now() < deadline) {
     await mapLimit(open, options.pollConcurrency ?? 20, async (id) => {
       try {
         const res = await fetchImpl(`${base}${INGESTION_PATH}/${id}`, { headers: { [API_KEY_HEADER]: options.apiKey }, redirect: "manual" });
-        if (res.status !== 200) return;
+        if (res.status !== 200) {
+          countPollError(String(res.status));
+          return;
+        }
         const json = (await res.json()) as { status?: string; received_at?: string; status_changed_at?: string; attempts?: number };
         pending.set(id, { ingestEventId: id, status: json.status ?? null, receivedAt: json.received_at ?? null, statusChangedAt: json.status_changed_at ?? null, attempts: json.attempts ?? null });
       } catch {
-        // Transient: read it again next round.
+        countPollError("network"); // transient: read it again next round
       }
     });
     open = open.filter((id) => !SETTLED_STATUSES.has(pending.get(id)!.status ?? ""));
     if (open.length) {
-      log(`${pending.size - open.length}/${pending.size} settled`);
+      const errs = Object.entries(pollErrors).map(([k, v]) => `${k}×${v}`).join(", ");
+      log(`${pending.size - open.length}/${pending.size} settled${errs ? `; poll errors so far: ${errs}` : ""}`);
       await new Promise((r) => setTimeout(r, 2000));
     }
   }
-  return summarize(bodies.length, options.concurrency, sendWallMs, sends, [...pending.values()]);
+  return summarize(bodies.length, options.concurrency, sendWallMs, sends, [...pending.values()], pollErrors);
 }

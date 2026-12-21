@@ -159,6 +159,12 @@ npm run workload -- --events 1000 --concurrency 10 --env-file .env.load
   - `--poll-concurrency`, `--timeout-s`, `--label` and `--out`.
 - **Status polling starts after the sends finish**, so the send rate measures submission
   alone.
+- **What counts as an error:** `errorRate` is the share of events that never settled or
+  settled as `failed`. `rejected`, `partial`, `duplicate` and `conflict` are the API's
+  answers, not errors. Fresh generated events should all be `processed`, so read
+  `byStatus` alongside it.
+- **`pollErrors`:** counts status reads that didn't return 200, by HTTP status. A steady
+  stream of 401, 429 or 5xx there explains events left unsettled at the timeout.
 
 ```bash
 scripts/benchmark-sweep.sh results/ "1:120 5:500 10:1000 20:1000 50:1000"

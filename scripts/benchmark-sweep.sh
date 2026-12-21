@@ -11,6 +11,8 @@
 # If SQS_QUEUE_URL is set and the AWS CLI is signed in, queue depth is sampled every 2 s
 # into OUT_DIR/sqs.csv (epoch_s,visible,in_flight). Nothing secret is printed.
 set -euo pipefail
+# Written for bash 3.2 too (macOS /bin/bash): under `set -u` an empty array must be expanded
+# as ${a[@]+"${a[@]}"}.
 
 out=${1:?output directory}
 levels=${2:-"1:120 5:500 10:1000 20:1000 50:1000 100:1000"}
@@ -42,7 +44,7 @@ for level in $levels; do
   c=${level%%:*}
   n=${level##*:}
   echo "$(date -u +%H:%M:%S) concurrency $c, $n events"
-  npm run -s workload -- --events "$n" --concurrency "$c" "${env_args[@]}" \
+  npm run -s workload -- --events "$n" --concurrency "$c" ${env_args[@]+"${env_args[@]}"} \
     --label "c$c n$n ${LABEL:-}" --out "$out/c$c.json" > /dev/null 2> "$out/c$c.log"
   echo "$(date -u +%H:%M:%S) done; pausing ${pause}s"
   sleep "$pause"

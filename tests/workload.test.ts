@@ -77,11 +77,30 @@ describe("summarize", () => {
     expect(report.processing.workerEventsPerSecond).toBe(0.22); // 2 intervals in 9 s
     expect(report.processing.durationMs?.max).toBe(8_000);
     expect(report.errorRate).toBe(0.5); // one 503, one failed
+    expect(report.processing.pollErrors).toEqual({});
   });
 
   it("percentiles of an empty list are zero", () => {
     expect(percentiles([])).toEqual({ p50: 0, p95: 0, p99: 0, max: 0 });
   });
+});
+
+describe("runWorkload status polling", () => {
+  it("counts status reads that fail, so a stuck poll is visible in the report", async () => {
+    const id = "6f1c1a5e-2d3b-4c5d-8e9f-0a1b2c3d4e5f";
+    let polls = 0;
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/api/webhook/tive")) return new Response(JSON.stringify({ ingest_event_id: id, status: "queued" }), { status: 202 });
+      polls++;
+      if (polls === 1) return new Response("{}", { status: 429 });
+      if (polls === 2) throw new TypeError("fetch failed");
+      return new Response(JSON.stringify({ status: "processed", received_at: "2026-12-20T18:00:00Z", status_changed_at: "2026-12-20T18:00:01Z", attempts: 1 }), { status: 200 });
+    }) as typeof fetch;
+    const report = await runWorkload({ apiUrl: "http://api.test", apiKey: "pxk_x", events: 1, concurrency: 1, now: NOW, fetchImpl });
+    expect(report.processing.pollErrors).toEqual({ 429: 1, network: 1 });
+    expect(report.processing.byStatus).toEqual({ processed: 1 });
+    expect(report.errorRate).toBe(0);
+  }, 15_000);
 });
 
 describe("runWorkload against the mock API", () => {
