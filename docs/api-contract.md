@@ -1,8 +1,8 @@
 # Integration API contract, as the sender uses it
 
-The sender talks to the Integration API over HTTP. This contract matches
-[Phase 3 PR #3](https://github.com/tajmahalic/paxafe-tive-integration/pull/3).
-Phase 4 fills in the processing results.
+The sender talks to the Integration API over HTTP. This is the contract it relies on,
+as implemented by the hosted API. The sender proposed the status body, and the API adopted
+it with the changes noted below.
 
 ## Authentication
 
@@ -57,7 +57,7 @@ All four error groups are always present. Identity, sensor, and location issues
 carry `code`, `field`, `message`, and `raw`. Worker failures in `errors.processing`
 carry `code` and `message`.
 
-Phase 4 populates per-part outcomes (`stored`, `duplicate`, `conflict`, or
+Once processed, the body carries per-part outcomes (`stored`, `duplicate`, `conflict`, or
 `invalid`), warnings, PAXAFE records, metadata, and conflict entries as
 applicable. `outcomes` stays null when neither part has been evaluated.
 `metadata.probe_temperature` is an exact decimal string when present.

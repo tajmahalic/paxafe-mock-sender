@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   // bundles (e.g. Vercel) include them.
   outputFileTracingIncludes: { "/": ["./fixtures/supplied/**"] },
   poweredByHeader: false,
-  // Don't let `next dev` write AGENTS.md into this repo: the workspace AGENTS.md is the
+  // Don't let `next dev` write AGENTS.md into this repo: the project-level AGENTS.md is the
   // agreed entry point for agents.
   agentRules: false,
   experimental: { agentUpgrade: false },

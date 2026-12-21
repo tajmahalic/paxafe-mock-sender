@@ -8,7 +8,7 @@
  */
 
 export interface Sample {
-  /** 1-based, matching the numbering in the workspace TEST_MATRIX. */
+  /** 1-based, matching the order of the supplied sample file. */
   index: number;
   name: string;
   description: string;
