@@ -8,7 +8,7 @@ import { INVALID_DEMO_KEY } from "@/lib/server/profiles";
 import { listen } from "../../mock-api/server";
 import { KEY_478, KEY_999, startMockApi } from "../helpers/mockApi";
 
-/** The API client against the mock API over real HTTP: every contract case in ARCHITECTURE §4. */
+/** The API client against the mock API over real HTTP: every contract case in docs/api-contract.md. */
 describe("apiClient against the mock API", () => {
   let api: Awaited<ReturnType<typeof startMockApi>>;
   beforeAll(async () => (api = await startMockApi()));

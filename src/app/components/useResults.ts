@@ -109,7 +109,7 @@ export function useResults() {
     [poll, update],
   );
 
-  /** Re-read a settled row: reconciliation can still change its status (ARCHITECTURE §9). */
+  /** Re-read a settled row: reconciliation can still change its status (docs/api-contract.md). */
   const refresh = useCallback(
     async (row: ResultRow) => {
       const eventId = row.send?.ingestEventId;

@@ -1,8 +1,7 @@
 /**
  * The Integration API's HTTP contract, as the sender relies on it.
  *
- * Source: the workspace ARCHITECTURE §4 (webhook) and the proposed status response in
- * docs/api-contract.md. The status body is parsed defensively (`parseIngestion`): only
+ * Source: docs/api-contract.md. The status body is parsed defensively (`parseIngestion`): only
  * `status` is required, everything else is optional, and unknown fields are kept in the
  * raw body the UI shows. A small change to the API's shape therefore degrades the view
  * instead of breaking it.
@@ -29,7 +28,7 @@ export const INGESTION_STATUSES = [
 export type IngestionStatus = (typeof INGESTION_STATUSES)[number];
 
 /**
- * Statuses at which polling stops. Two caveats (ARCHITECTURE §9): a later event with the
+ * Statuses at which polling stops. Two caveats (docs/api-contract.md): a later event with the
  * same natural key can still move processed/partial/duplicate/conflict (reconciliation),
  * and an operator DLQ redrive can move `failed` back to processing. The UI offers a
  * manual refresh for that reason.
