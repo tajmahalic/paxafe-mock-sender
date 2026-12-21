@@ -199,15 +199,17 @@ npm run workload -- --events 1000 --concurrency 10 --env-file .env.load
   answers, not errors. Fresh generated events should all be `processed`, so read
   `byStatus` alongside it.
 - **`pollErrors`:** counts status reads that didn't return 200, by HTTP status,
-  `timeout` or `network`. A steady
-  stream of 401, 429 or 5xx there explains events left unsettled at the timeout.
+  `timeout` or `network`. A steady stream of 401, 429 or 5xx there explains events left
+  unsettled at the timeout.
 
 ```bash
 scripts/benchmark-sweep.sh results/ "1:120 5:500 10:1000 20:1000 50:1000"
 ```
 
 The sweep runs one workload per `concurrency:events` pair, pausing between runs (set
-`PAUSE_SECONDS`, default 45). Set `ENV_FILE` to read the key from a file. If
+`PAUSE_SECONDS`, default 45). It stops with a non-zero exit if a run fails or leaves any
+event not accepted, not settled within `SETTLE_TIMEOUT_S` (default 900) or `failed`, so a
+bad run never feeds into the next. Set `ENV_FILE` to read the key from a file. If
 `SQS_QUEUE_URL` is set and the AWS CLI is signed in, it also samples queue depth every
 2 s into `sqs.csv`.
 
