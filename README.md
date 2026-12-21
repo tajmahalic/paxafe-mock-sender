@@ -25,8 +25,8 @@ open its `/health` URL, wait for it to answer (up to about a minute), and send a
 See [docs/deployment.md](docs/deployment.md#hosting-limits-as-deployed-for-the-submission).
 
 Try **Sample mode** as **Account 478**, then sample #10 as **Account 999**, then the
-**Invalid key** profile. The hosted database already holds earlier runs, so re-sent
-samples settle as `duplicate` or `conflict`. To see `processed`, use **Generate mode**.
+**Invalid key** profile. The hosted database keeps every run, so samples that were sent
+before settle as `duplicate` or `conflict`. To see `processed`, use **Generate mode**.
 Its default start time follows the clock, so a fresh page load gives new readings.
 
 Reviewers can also call the API directly with their own keys; see the API repo's README.
