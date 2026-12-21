@@ -25,6 +25,8 @@ Try **Sample mode** as **Account 478**, then sample #10 as **Account 999**, then
 samples settle as `duplicate` or `conflict`. To see `processed`, use **Generate mode**.
 Its default start time follows the clock, so a fresh page load gives new readings.
 
+Reviewers can also call the API directly with their own keys; see the API repo's README.
+
 | Doc | What it covers |
 |---|---|
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decisions and assumptions behind the sender |
@@ -65,6 +67,15 @@ make key ACCOUNT=999 NAME=mock-sender
 
 Then set `PAXAFE_API_URL` (for example `http://localhost:8000`) and the two
 `PAXAFE_KEY_ACCOUNT_*` values in `.env.local`, and run `npm run dev`.
+
+## Deploying your own
+
+1. Deploy the Integration API and its worker first, and issue a key for each account.
+2. Create a Vercel project (or any Node 22 host) from this repo.
+3. Set the variables below as server-side secrets. Generate `DEMO_PASSCODE` and
+   `SESSION_SECRET` with the commands in [docs/deployment.md](docs/deployment.md).
+4. Deploy, then check `GET /api/health` returns `{"ok": true, "configured": true}`, and
+   sign in with the passcode.
 
 ## Configuration
 

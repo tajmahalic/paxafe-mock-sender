@@ -5,9 +5,17 @@ It talks to the hosted Integration API at https://paxafe-tive-api.onrender.com.
 
 ## How it is deployed
 
-A Vercel project with the Next.js preset, installed with `npm ci` and built with
-`npm run build`. The project is not connected to Git. A change goes live when someone
-deploys `main` with the Vercel CLI:
+A Vercel project with the Next.js preset (Node 22.x), installed with `npm ci` and built
+with `npm run build`.
+
+The project is connected to this GitHub repository:
+
+- A pull request gets a preview deployment. Previews sit behind Vercel's login and have
+  no environment variables, so they show the "not configured" page. That is expected.
+- A merge to the production branch (`main`, Vercel's default) deploys production.
+
+The production build live on 2026-12-20 was deployed with the Vercel CLI from `main` at
+`1fa17ed`, before the Git connection was made. To deploy by hand:
 
 ```bash
 npx vercel deploy --prod
@@ -30,6 +38,27 @@ Set these as server-side (sensitive) production variables. Never give them the
 
 The invalid-key profile is built in and needs no variable. Environment changes take
 effect on the next deployment.
+
+### Creating the passcode and session secret
+
+Generate both locally and paste them into the host's environment settings. Keep a copy
+somewhere private (a password manager), because sensitive Vercel variables can't be read
+back:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(18).toString('base64url'))"   # DEMO_PASSCODE
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"   # SESSION_SECRET
+```
+
+Give the passcode to reviewers through a separate channel, never in the repo. Changing
+`SESSION_SECRET` signs everyone out; changing `DEMO_PASSCODE` only affects new sign-ins.
+
+### API keys
+
+Issue one key per account on the Integration API (`make key ACCOUNT=478 NAME=mock-sender`,
+then the same for 999, run where the API's `DATABASE_URL` points at its database). Each key
+is printed once. Keep the sender's keys separate from the keys you give reviewers, so
+either set can be revoked alone.
 
 ## Checking a deployment
 
