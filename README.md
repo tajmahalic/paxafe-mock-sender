@@ -139,6 +139,39 @@ Reconciliation can still change a settled status when a matching message arrives
 so rows have a Refresh button. The status body is parsed defensively; see
 [docs/api-contract.md](docs/api-contract.md) for what the sender relies on.
 
+## Load testing
+
+Two command-line tools for load-testing the Integration API over HTTP. Neither is part of
+the web app, and neither runs in the browser.
+
+```bash
+npm run workload -- --events 1000 --concurrency 10 --env-file .env.load
+```
+
+- **What it does:** sends N generated events at concurrency C, each with a fresh device
+  id, then polls every event's status until it settles.
+- **The report:** a JSON report with the send rate, HTTP latency percentiles, errors,
+  processing time from `received_at` to the final status, queue drain time and the
+  worker's events per second. The key is never printed.
+- **Options:**
+  - `--api-url`: defaults to `PAXAFE_API_URL`;
+  - `--key-var`: the variable holding the key, default `LOAD_TEST_API_KEY`;
+  - `--poll-concurrency`, `--timeout-s`, `--label` and `--out`.
+- **Status polling starts after the sends finish**, so the send rate measures submission
+  alone.
+
+```bash
+scripts/benchmark-sweep.sh results/ "1:120 5:500 10:1000 20:1000 50:1000"
+```
+
+The sweep runs one workload per `concurrency:events` pair, pausing between runs (set
+`PAUSE_SECONDS`, default 45). Set `ENV_FILE` to read the key from a file. If
+`SQS_QUEUE_URL` is set and the AWS CLI is signed in, it also samples queue depth every
+2 s into `sqs.csv`.
+
+Use a dedicated key on a dedicated account for load tests. Put it in a file such as
+`.env.load` (one `LOAD_TEST_API_KEY=...` line); `.gitignore` already covers `.env.*`.
+
 ## Commands
 
 | Command | What it does |
@@ -149,6 +182,7 @@ so rows have a Refresh button. The status body is parsed defensively; see
 | `npm test` | Tests only (vitest) |
 | `npm run check:bundle` | Production build + proof that no secret reaches the browser |
 | `npm run build` / `npm start` | Production build and server |
+| `npm run workload` | Concurrent synthetic load against an Integration API (see Load testing) |
 
 ## Tests
 
