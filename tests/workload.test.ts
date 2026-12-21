@@ -101,6 +101,32 @@ describe("runWorkload status polling", () => {
     expect(report.processing.byStatus).toEqual({ processed: 1 });
     expect(report.errorRate).toBe(0);
   }, 15_000);
+  // A server that accepts the connection and never answers, until the request is aborted.
+  const hang = (init?: RequestInit) =>
+    new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+
+  it("aborts a webhook request that hangs and records it as a failed send", async () => {
+    const fetchImpl = ((_url: string, init?: RequestInit) => hang(init)) as typeof fetch;
+    const t0 = Date.now();
+    const report = await runWorkload({ apiUrl: "http://api.test", apiKey: "pxk_x", events: 2, concurrency: 2, now: NOW, fetchImpl, requestTimeoutMs: 100 });
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(report.send.accepted).toBe(0);
+    expect(report.errorRate).toBe(1);
+  });
+
+  it("cuts a hanging status read short at the settle deadline, not the request timeout", async () => {
+    const id = "6f1c1a5e-2d3b-4c5d-8e9f-0a1b2c3d4e5f";
+    const fetchImpl = (async (url: string, init?: RequestInit) =>
+      url.endsWith("/api/webhook/tive")
+        ? new Response(JSON.stringify({ ingest_event_id: id, status: "queued" }), { status: 202 })
+        : hang(init)) as typeof fetch;
+    const t0 = Date.now();
+    const report = await runWorkload({ apiUrl: "http://api.test", apiKey: "pxk_x", events: 1, concurrency: 1, now: NOW, fetchImpl, requestTimeoutMs: 60_000, settleTimeoutMs: 300 });
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(report.processing.unsettled).toBe(1);
+    expect(report.processing.pollErrors).toEqual({ timeout: 1 });
+    expect(report.errorRate).toBe(1);
+  });
 });
 
 describe("runWorkload against the mock API", () => {

@@ -4,8 +4,10 @@
 #   scripts/benchmark-sweep.sh OUT_DIR "1:120 5:500 10:1000 20:1000 50:1000 100:1000"
 #
 # Each "C:N" pair sends N fresh events at concurrency C (npm run workload), then waits
-# until every event has settled and the queue is empty, plus a pause, so runs don't
-# overlap in the host's metrics. Needs PAXAFE_API_URL and LOAD_TEST_API_KEY (or
+# until every event has settled, plus a pause, so runs don't overlap in the host's
+# metrics. The sweep stops with a non-zero exit if a run fails, or if any event was not
+# accepted, not settled within SETTLE_TIMEOUT_S (default 900) or ended `failed`: later
+# levels would measure a backlog, not a clean run. Needs PAXAFE_API_URL and LOAD_TEST_API_KEY (or
 # ENV_FILE pointing at a gitignored file that sets it).
 #
 # If SQS_QUEUE_URL is set and the AWS CLI is signed in, queue depth is sampled every 2 s
@@ -44,8 +46,22 @@ for level in $levels; do
   c=${level%%:*}
   n=${level##*:}
   echo "$(date -u +%H:%M:%S) concurrency $c, $n events"
-  npm run -s workload -- --events "$n" --concurrency "$c" ${env_args[@]+"${env_args[@]}"} \
-    --label "c$c n$n ${LABEL:-}" --out "$out/c$c.json" > /dev/null 2> "$out/c$c.log"
+  # Remove a report from an earlier sweep, so a failed run can't be judged by it.
+  rm -f "$out/c$c.json"
+  if ! npm run -s workload -- --events "$n" --concurrency "$c" --timeout-s "${SETTLE_TIMEOUT_S:-900}" \
+    ${env_args[@]+"${env_args[@]}"} --label "c$c n$n ${LABEL:-}" --out "$out/c$c.json" > /dev/null 2> "$out/c$c.log"; then
+    echo "stopping: the workload at concurrency $c failed; see $out/c$c.log" >&2
+    exit 1
+  fi
+  problem=$(node -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const p = r.processing;
+    if (r.errorRate > 0) console.log(`${r.events - r.send.accepted} not accepted, ${p.unsettled} unsettled, ${p.byStatus.failed ?? 0} failed, of ${r.events} events`);
+  ' "$out/c$c.json")
+  if [[ -n "$problem" ]]; then
+    echo "stopping: unclean run at concurrency $c ($problem); see $out/c$c.json" >&2
+    exit 1
+  fi
   echo "$(date -u +%H:%M:%S) done; pausing ${pause}s"
   sleep "$pause"
 done

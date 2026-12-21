@@ -156,14 +156,18 @@ npm run workload -- --events 1000 --concurrency 10 --env-file .env.load
 - **Options:**
   - `--api-url`: defaults to `PAXAFE_API_URL`;
   - `--key-var`: the variable holding the key, default `LOAD_TEST_API_KEY`;
-  - `--poll-concurrency`, `--timeout-s`, `--label` and `--out`.
+  - `--timeout-s`: how long to wait for events to settle, default 900;
+  - `--request-timeout-s`: the limit for one HTTP request, default 10. Status reads are
+    also cut short at the `--timeout-s` deadline;
+  - `--poll-concurrency`, `--label` and `--out`.
 - **Status polling starts after the sends finish**, so the send rate measures submission
   alone.
 - **What counts as an error:** `errorRate` is the share of events that never settled or
   settled as `failed`. `rejected`, `partial`, `duplicate` and `conflict` are the API's
   answers, not errors. Fresh generated events should all be `processed`, so read
   `byStatus` alongside it.
-- **`pollErrors`:** counts status reads that didn't return 200, by HTTP status. A steady
+- **`pollErrors`:** counts status reads that didn't return 200, by HTTP status,
+  `timeout` or `network`. A steady
   stream of 401, 429 or 5xx there explains events left unsettled at the timeout.
 
 ```bash

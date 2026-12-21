@@ -20,6 +20,9 @@ export interface WorkloadOptions {
   pollConcurrency?: number;
   /** Give up waiting for events to settle after this long. */
   settleTimeoutMs?: number;
+  /** Abort one HTTP request (headers and body) after this long. Status reads are also cut
+   *  short at the settle deadline. Default 10 s, the sender app's own upstream limit. */
+  requestTimeoutMs?: number;
   /** Payload AccountId; null leaves it out so the key's account applies. */
   accountId?: number | null;
   faults?: Partial<Record<FaultKind, number>>;
@@ -69,7 +72,7 @@ export interface WorkloadReport {
     /** First status_changed_at → last: how fast the workers drained, independent of send rate. */
     workerSpanMs: number | null;
     workerEventsPerSecond: number | null;
-    /** Status reads that did not return 200, by HTTP status ("network" for no response).
+    /** Status reads that did not return 200, by HTTP status ("timeout" when a read hit its time limit, "network" for other failures).
      *  Counted per read, so one event polled many times can add many. A steady stream of
      *  401/429/5xx here explains events that stay unsettled until the timeout. */
     pollErrors: Record<string, number>;
@@ -188,6 +191,7 @@ const round = (n: number, places = 2) => Math.round(n * 10 ** places) / 10 ** pl
 
 export async function runWorkload(options: WorkloadOptions): Promise<WorkloadReport> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  const requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
   const log = options.log ?? (() => {});
   const base = options.apiUrl.replace(/\/+$/, "");
   const headers = { "content-type": "application/json", [API_KEY_HEADER]: options.apiKey };
@@ -198,7 +202,7 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRep
   const sends = await mapLimit(bodies, options.concurrency, async (body, index): Promise<SendResult> => {
     const t0 = performance.now();
     try {
-      const res = await fetchImpl(base + WEBHOOK_PATH, { method: "POST", headers, body, redirect: "manual" });
+      const res = await fetchImpl(base + WEBHOOK_PATH, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(requestTimeoutMs) });
       const json = (await res.json().catch(() => null)) as { ingest_event_id?: unknown } | null;
       const id = res.status === 202 && typeof json?.ingest_event_id === "string" && isUuid(json.ingest_event_id) ? json.ingest_event_id : null;
       return { index, httpStatus: res.status, error: null, latencyMs: performance.now() - t0, ingestEventId: id };
@@ -217,23 +221,27 @@ export async function runWorkload(options: WorkloadOptions): Promise<WorkloadRep
   let open = [...pending.keys()];
   while (open.length && Date.now() < deadline) {
     await mapLimit(open, options.pollConcurrency ?? 20, async (id) => {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) return; // past the deadline: leave it unsettled
+      const signal = AbortSignal.timeout(Math.min(requestTimeoutMs, remainingMs));
       try {
-        const res = await fetchImpl(`${base}${INGESTION_PATH}/${id}`, { headers: { [API_KEY_HEADER]: options.apiKey }, redirect: "manual" });
+        const res = await fetchImpl(`${base}${INGESTION_PATH}/${id}`, { headers: { [API_KEY_HEADER]: options.apiKey }, redirect: "manual", signal });
         if (res.status !== 200) {
           countPollError(String(res.status));
           return;
         }
         const json = (await res.json()) as { status?: string; received_at?: string; status_changed_at?: string; attempts?: number };
         pending.set(id, { ingestEventId: id, status: json.status ?? null, receivedAt: json.received_at ?? null, statusChangedAt: json.status_changed_at ?? null, attempts: json.attempts ?? null });
-      } catch {
-        countPollError("network"); // transient: read it again next round
+      } catch (err) {
+        // transient: read it again next round
+        countPollError(err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") ? "timeout" : "network");
       }
     });
     open = open.filter((id) => !SETTLED_STATUSES.has(pending.get(id)!.status ?? ""));
     if (open.length) {
       const errs = Object.entries(pollErrors).map(([k, v]) => `${k}×${v}`).join(", ");
       log(`${pending.size - open.length}/${pending.size} settled${errs ? `; poll errors so far: ${errs}` : ""}`);
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, Math.max(0, Math.min(2000, deadline - Date.now()))));
     }
   }
   return summarize(bodies.length, options.concurrency, sendWallMs, sends, [...pending.values()], pollErrors);

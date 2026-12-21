@@ -8,6 +8,7 @@
  *   --concurrency C     webhook requests in flight (default 10)
  *   --poll-concurrency  status reads in flight while waiting (default 20)
  *   --timeout-s         stop waiting for events to settle after this long (default 900)
+ *   --request-timeout-s abort any one HTTP request after this long (default 10)
  *   --api-url URL       default: $PAXAFE_API_URL
  *   --key-var NAME      env var holding the API key (default LOAD_TEST_API_KEY)
  *   --env-file PATH     read NAME=value lines from this file first (never commit it)
@@ -28,6 +29,7 @@ const { values } = parseArgs({
     concurrency: { type: "string", default: "10" },
     "poll-concurrency": { type: "string", default: "20" },
     "timeout-s": { type: "string", default: "900" },
+    "request-timeout-s": { type: "string", default: "10" },
     "api-url": { type: "string" },
     "key-var": { type: "string", default: "LOAD_TEST_API_KEY" },
     "env-file": { type: "string" },
@@ -63,6 +65,7 @@ const report = await runWorkload({
   concurrency,
   pollConcurrency: int("poll-concurrency", values["poll-concurrency"]),
   settleTimeoutMs: int("timeout-s", values["timeout-s"]) * 1000,
+  requestTimeoutMs: int("request-timeout-s", values["request-timeout-s"]) * 1000,
   log: (line) => console.error(`[${new Date().toISOString().slice(11, 19)}] ${line}`),
 });
 

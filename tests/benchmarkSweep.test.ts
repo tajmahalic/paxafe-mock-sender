@@ -55,5 +55,41 @@ describe("benchmark-sweep.sh", () => {
       expect(report.processing.byStatus).toEqual({ processed: 3 });
       expect(readFileSync(path.join(dir, "c2.log"), "utf8")).not.toContain(KEY_478);
     }, 60_000);
+
+    const sweepEnv = (url: string, extra: Record<string, string>): NodeJS.ProcessEnv => {
+      const env: NodeJS.ProcessEnv = { ...process.env, PAXAFE_API_URL: url, LOAD_TEST_API_KEY: KEY_478, PAUSE_SECONDS: "0", ...extra };
+      delete env.ENV_FILE;
+      delete env.SQS_QUEUE_URL;
+      return env;
+    };
+
+    it("stops before the next level when events are not accepted", async () => {
+      const dir = path.join(out, "rejected");
+      const r = await run("bash", [dir, "1:2 2:3"], sweepEnv(api.url, { LOAD_TEST_API_KEY: "pxk_wrong" }));
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("stopping: unclean run at concurrency 1 (2 not accepted, 0 unsettled, 0 failed, of 2 events)");
+      expect(existsSync(path.join(dir, "c2.json"))).toBe(false);
+    }, 60_000);
+
+    it("stops before the next level when events do not settle in time", async () => {
+      const slow = await startMockApi({ processingDelayMs: 600_000 });
+      try {
+        const dir = path.join(out, "unsettled");
+        const r = await run("bash", [dir, "1:2 2:3"], sweepEnv(slow.url, { SETTLE_TIMEOUT_S: "1" }));
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toContain("stopping: unclean run at concurrency 1 (0 not accepted, 2 unsettled, 0 failed, of 2 events)");
+        expect(existsSync(path.join(dir, "c2.json"))).toBe(false);
+      } finally {
+        await slow.close();
+      }
+    }, 60_000);
+
+    it("stops with a message when the workload itself fails", async () => {
+      const dir = path.join(out, "crash");
+      const r = await run("bash", [dir, "1:2 2:3"], sweepEnv(api.url, { LOAD_TEST_API_KEY: "" }));
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("stopping: the workload at concurrency 1 failed");
+      expect(existsSync(path.join(dir, "c2.log"))).toBe(false);
+    }, 60_000);
   });
 });
