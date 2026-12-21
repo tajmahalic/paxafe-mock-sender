@@ -60,6 +60,23 @@ then the same for 999, run where the API's `DATABASE_URL` points at its database
 is printed once. Keep the sender's keys separate from the keys you give reviewers, so
 either set can be revoked alone.
 
+## Hosting limits (as deployed for the submission)
+
+- **The API is on Render's free plan.** After about 15 minutes without traffic, Render
+  stops it, and the next request waits while it starts again, which can take about a
+  minute. The sender gives up on an upstream call after 10 s, so the first send after an
+  idle spell can show a timeout. Open https://paxafe-tive-api.onrender.com/health first
+  and wait for it to answer, then use the sender. The free plan's 0.15 CPU also caps
+  webhook throughput at about 16 requests per second; that limit is unrelated to the
+  sender.
+- **The worker is on Render's Starter plan and always running**, so queued events are
+  processed as soon as the API has accepted them.
+- **The API's Postgres is on Render's free plan, which expires on 2027-01-19.** After
+  that the hosted API can't store or read events until the database is upgraded or
+  replaced.
+- **The sender (Vercel) doesn't sleep**, but its rate limits are kept in memory per
+  instance (see the README).
+
 ## Checking a deployment
 
 1. `GET /api/health` returns `{"ok": true, "configured": true}`.

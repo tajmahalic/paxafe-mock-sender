@@ -20,6 +20,10 @@ Next.js 16 (App Router) and TypeScript. One small server, no database.
 - **Integration API it sends to:** https://paxafe-tive-api.onrender.com
   (repo: [paxafe-tive-integration](https://github.com/tajmahalic/paxafe-tive-integration)).
 
+The API runs on Render's free plan and sleeps when idle. If the first send times out,
+open its `/health` URL, wait for it to answer (up to about a minute), and send again.
+See [docs/deployment.md](docs/deployment.md#hosting-limits-as-deployed-for-the-submission).
+
 Try **Sample mode** as **Account 478**, then sample #10 as **Account 999**, then the
 **Invalid key** profile. The hosted database already holds earlier runs, so re-sent
 samples settle as `duplicate` or `conflict`. To see `processed`, use **Generate mode**.
